@@ -8,6 +8,10 @@ const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Trust proxy (required for secure cookies behind Render's reverse proxy)
+if (isProduction) app.set('trust proxy', 1);
 
 // Ensure uploads directory exists
 const uploadsDir = path.join(__dirname, 'uploads');
@@ -28,8 +32,9 @@ app.use(session({
     resave: false,
     saveUninitialized: false,
     cookie: {
-        secure: process.env.NODE_ENV === 'production',
+        secure: isProduction,
         httpOnly: true,
+        sameSite: isProduction ? 'none' : 'lax', // 'none' required for cross-domain cookies
         maxAge: 24 * 60 * 60 * 1000 // 24 hours
     }
 }));
