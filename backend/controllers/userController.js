@@ -54,26 +54,72 @@ exports.getCart = async (req, res) => {
 };
 
 exports.addToCart = async (req, res) => {
+    let client;
     try {
+        client = await db.pool.connect();
         const userId = req.session.user.id;
         const { product_id, quantity } = req.body;
         if (!product_id) return res.status(400).json({ message: 'Product ID required' });
-        const qty = quantity || 1;
+        const qty = Number(quantity) || 1;
+        if (qty <= 0) return res.status(400).json({ message: 'Quantity must be greater than 0' });
+
+        await client.query('BEGIN');
+
         // Get product price
-        const { rows: product } = await db.query('SELECT * FROM products WHERE id = $1', [product_id]);
-        if (product.length === 0) return res.status(404).json({ message: 'Product not found' });
-        const total_price = product[0].price * qty;
-        // Upsert: leverages UNIQUE(user_id, product_id) constraint
-        await db.query(
-            `INSERT INTO cart (user_id, product_id, quantity, total_price)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (user_id, product_id) DO UPDATE SET
-               quantity = cart.quantity + EXCLUDED.quantity,
-               total_price = (cart.quantity + EXCLUDED.quantity) * $5`,
-            [userId, product_id, qty, total_price, product[0].price]
+        const { rows: product } = await client.query(
+            "SELECT id, price FROM products WHERE id = $1 AND status = 'Available'",
+            [product_id]
         );
+        if (product.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Product not found' });
+        }
+        const unitPrice = Number(product[0].price);
+
+        // Merge any existing rows so this stays safe even if the DB is missing the UNIQUE(user_id, product_id) constraint.
+        const { rows: existingItems } = await client.query(
+            `SELECT id, quantity
+             FROM cart
+             WHERE user_id = $1 AND product_id = $2
+             ORDER BY created_at ASC, id ASC
+             FOR UPDATE`,
+            [userId, product_id]
+        );
+
+        if (existingItems.length > 0) {
+            const primaryItemId = existingItems[0].id;
+            const existingQuantity = existingItems.reduce((sum, item) => sum + Number(item.quantity), 0);
+            const newQuantity = existingQuantity + qty;
+            const total_price = unitPrice * newQuantity;
+
+            await client.query(
+                'UPDATE cart SET quantity = $1, total_price = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+                [newQuantity, total_price, primaryItemId]
+            );
+
+            if (existingItems.length > 1) {
+                const duplicateIds = existingItems.slice(1).map(item => item.id);
+                await client.query('DELETE FROM cart WHERE id = ANY($1::int[])', [duplicateIds]);
+            }
+        } else {
+            const total_price = unitPrice * qty;
+            await client.query(
+                `INSERT INTO cart (user_id, product_id, quantity, total_price)
+                 VALUES ($1, $2, $3, $4)`,
+                [userId, product_id, qty, total_price]
+            );
+        }
+
+        await client.query('COMMIT');
         res.status(201).json({ message: 'Added to cart' });
-    } catch (err) { res.status(500).json({ message: 'Server error', error: err.message }); }
+    } catch (err) {
+        try {
+            if (client) await client.query('ROLLBACK');
+        } catch (_) { }
+        res.status(500).json({ message: 'Server error', error: err.message });
+    } finally {
+        if (client) client.release();
+    }
 };
 
 exports.updateCartQuantity = async (req, res) => {

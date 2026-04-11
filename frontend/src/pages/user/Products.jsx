@@ -6,18 +6,26 @@ export default function Products() {
     const { vendorId } = useParams();
     const [products, setProducts] = useState([]);
     const [success, setSuccess] = useState('');
+    const [error, setError] = useState('');
 
     useEffect(() => {
-        API.get(`/user/vendors/${vendorId}/products`).then(res => setProducts(res.data)).catch(() => { });
+        API.get(`/user/vendors/${vendorId}/products`)
+            .then(res => {
+                setProducts(res.data);
+                setError('');
+            })
+            .catch(() => setError('Failed to load products'));
     }, [vendorId]);
 
     const addToCart = async (productId) => {
         try {
             await API.post('/user/cart', { product_id: productId, quantity: 1 });
+            setError('');
             setSuccess('Added to cart!');
             setTimeout(() => setSuccess(''), 2000);
         } catch (err) {
-            setSuccess(err.response?.data?.message || 'Failed to add');
+            setSuccess('');
+            setError(err.response?.data?.message || 'Failed to add');
         }
     };
 
@@ -27,6 +35,7 @@ export default function Products() {
                 <h1 className="page-title">Products</h1>
                 <Link to="/user/vendors" className="btn btn-outline">← Back to Vendors</Link>
             </div>
+            {error && <div className="alert alert-error">{error}</div>}
             {success && <div className="alert alert-success">{success}</div>}
             <div className="product-grid">
                 {products.map(p => (
