@@ -17,7 +17,7 @@ export default function Index() {
                 </div>
                 <h1 className="hero-title">
                     <span className="brand-icon-large">🎪</span>
-                    <span>Event Management System</span>
+                    <span>Vendors & Customer Management System</span>
                 </h1>
                 <p className="hero-subtitle">Plan, manage, and execute unforgettable events</p>
                 <div className="role-cards">
